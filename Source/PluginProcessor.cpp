@@ -434,13 +434,21 @@ void AncientSynthProcessor::processBlock(AudioBuffer<float>& buf, MidiBuffer& mi
         }
     }
 
+    // soft ceiling (as in the other Tully synths): untouched below -0.9 dBFS, rounds off above instead of hard-clipping at 0 dBFS
+    auto softLimit = [](float x) noexcept {
+        if (!std::isfinite(x)) return 0.f;
+        const float a = std::abs(x);
+        if (a < 0.9f) return x;
+        const float y = 0.9f + 0.1f * std::tanh((a - 0.9f) / 0.1f);
+        return x < 0 ? -y : y;
+    };
     for (int s = 0; s < buf.getNumSamples(); ++s) {
         float L = buf.getSample(0, s);
         float R = buf.getNumChannels() > 1 ? buf.getSample(1, s) : L;
         auto [oL, oR] = fx_.process(L, R);
-        buf.setSample(0, s, jlimit(-1.f, 1.f, std::isfinite(oL) ? oL : 0.f));
+        buf.setSample(0, s, softLimit(oL));
         if (buf.getNumChannels() > 1)
-            buf.setSample(1, s, jlimit(-1.f, 1.f, std::isfinite(oR) ? oR : 0.f));
+            buf.setSample(1, s, softLimit(oR));
     }
 
     if (oscBuf_.getNumSamples() >= buf.getNumSamples())
