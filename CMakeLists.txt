@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(AncientSynth VERSION 3.4.1)
+project(AncientSynth VERSION 3.5.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "" FORCE)
@@ -55,6 +55,7 @@ target_compile_definitions(AncientSynth PUBLIC
 )
 
 # Suppress warnings that are noisy but not errors
+if(NOT MSVC)   # clang/gcc warning flags (MSVC reads -W as /W and fails)
 target_compile_options(AncientSynth PRIVATE
     -Wno-sign-conversion
     -Wno-conversion
@@ -66,6 +67,7 @@ target_compile_options(AncientSynth PRIVATE
     -Wno-pedantic
     -Wno-deprecated
 )
+endif()
 
 target_link_libraries(AncientSynth PRIVATE
     juce::juce_audio_utils
