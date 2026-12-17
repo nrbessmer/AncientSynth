@@ -79,6 +79,7 @@ public:
     }
 
     void processBlock(AudioBuffer<float>&, MidiBuffer&) override;
+    void processStereo(AudioBuffer<float>&, MidiBuffer&);   // the whole voice + FX chain, always on a 2-channel buffer
     AudioProcessorEditor* createEditor() override;
     bool hasEditor()        const override { return true; }
     const String getName()  const override { return "Ancient Synth"; }
@@ -118,6 +119,7 @@ private:
     Arpeggiator                  arp_;
     MasterFX                     fx_;
     AudioBuffer<float>           oscBuf_;
+    AudioBuffer<float>           monoWork_;   // 2-channel scratch: a mono output is rendered in stereo, then folded to (L+R)/2
     int    monoNote_ = -1;
     String modSrcIds_[4], modDstIds_[4], modAmtIds_[4];
 
@@ -272,6 +274,7 @@ void AncientSynthProcessor::prepareToPlay(double sr, int block) {
     synth_.setCurrentPlaybackSampleRate(sr);
     fx_.prepare(sr);
     oscBuf_.setSize(2, std::max(block, 4096), false, true, true);
+    monoWork_.setSize(2, std::max(block, 4096), false, true, true);
     syncVoiceParams();
 }
 
@@ -324,7 +327,25 @@ void AncientSynthProcessor::syncVoiceParams() {
 }
 
 // ─── Process block ────────────────────────────────────────────────────────────
-void AncientSynthProcessor::processBlock(AudioBuffer<float>& buf, MidiBuffer& midi)
+void AncientSynthProcessor::processBlock(AudioBuffer<float>& host, MidiBuffer& midi)
+{
+    if (host.getNumChannels() != 1) { processStereo(host, midi); return; }
+
+    // Mono output: panned voices, chorus, delay and reverb all make a stereo image, so render exactly the stereo
+    // signal into a scratch buffer and fold it to (L+R)/2 (a centred source keeps the level of each stereo channel).
+    const int n = host.getNumSamples();
+    if (n == 0) return;
+    if (monoWork_.getNumSamples() < n) monoWork_.setSize(2, n, false, false, true);   // only if a host sends more than it announced
+    AudioBuffer<float> work(monoWork_.getArrayOfWritePointers(), 2, n);
+    work.clear();
+    processStereo(work, midi);
+    float* o = host.getWritePointer(0);
+    const float* l = work.getReadPointer(0);
+    const float* r = work.getReadPointer(1);
+    for (int i = 0; i < n; ++i) o[i] = 0.5f * (l[i] + r[i]);
+}
+
+void AncientSynthProcessor::processStereo(AudioBuffer<float>& buf, MidiBuffer& midi)
 {
     if (! tully::licence().ok()) { buf.clear(); midi.clear(); return; }   // not activated yet: silent
 
